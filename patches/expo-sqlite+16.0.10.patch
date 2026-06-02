@@ -1,0 +1,107 @@
+diff --git a/node_modules/expo-sqlite/web/WorkerChannel.ts b/node_modules/expo-sqlite/web/WorkerChannel.ts
+index 7fba380..3255d5d 100644
+--- a/node_modules/expo-sqlite/web/WorkerChannel.ts
++++ b/node_modules/expo-sqlite/web/WorkerChannel.ts
+@@ -16,6 +16,25 @@ const RESOLVED = 2;
+ 
+ let hasWarnedSync = false;
+ 
++function workerErrorMessage(error: unknown): string {
++  if (error == null) {
++    return 'SQLite worker failed';
++  }
++  if (typeof error === 'string') {
++    return error || 'SQLite worker failed';
++  }
++  if (error instanceof Error) {
++    return error.message || error.name || 'SQLite worker failed';
++  }
++  if (typeof error === 'object' && 'message' in error) {
++    const message = (error as { message?: unknown }).message;
++    if (typeof message === 'string' && message.length > 0) {
++      return message;
++    }
++  }
++  return 'SQLite worker failed';
++}
++
+ /**
+  * For worker to send result to the main thread.
+  */
+@@ -44,10 +63,10 @@ export function sendWorkerResult({
+     resultArray.set(resultBytes, 4);
+     Atomics.store(lock, 0, RESOLVED);
+   } else {
+-    if (result) {
+-      self.postMessage({ id, result });
++    if (error != null) {
++      self.postMessage({ id, error: workerErrorMessage(error) });
+     } else {
+-      self.postMessage({ id, error });
++      self.postMessage({ id, result });
+     }
+   }
+ }
+@@ -61,7 +80,7 @@ export function workerMessageHandler(event: MessageEvent) {
+     const deferred = deferredMap.get(id);
+     if (deferred) {
+       if (error) {
+-        deferred.reject(new Error(error));
++        deferred.reject(new Error(workerErrorMessage(error)));
+       } else {
+         deferred.resolve(result);
+       }
+diff --git a/node_modules/expo-sqlite/web/worker.ts b/node_modules/expo-sqlite/web/worker.ts
+index deaf721..ac8d096 100644
+--- a/node_modules/expo-sqlite/web/worker.ts
++++ b/node_modules/expo-sqlite/web/worker.ts
+@@ -264,7 +264,7 @@ async function closeDatabase(nativeDatabaseId: number) {
+ 
+ async function deleteDatabase(databasePath: string): Promise<void> {
+   const { vfs } = await maybeInitAsync();
+-  if (databasePath !== ':memory:') {
++  if (databasePath !== ':memory:' && vfs) {
+     vfs.jDelete(databasePath, 0 /* unused arg for AccessHandlePoolVFS */);
+   }
+ }
+@@ -774,7 +774,7 @@ async function maybeFinalizeAllStatements(nativeDatabaseId: number) {
+ 
+ async function maybeInitAsync(): Promise<{
+   sqlite3: SQLiteAPI;
+-  vfs: AccessHandlePoolVFS;
++  vfs: AccessHandlePoolVFS | null;
+   vfsMemory: MemoryVFS;
+ }> {
+   if (!_sqlite3) {
+@@ -787,12 +787,18 @@ async function maybeInitAsync(): Promise<{
+     }
+ 
+     if (_vfs == null) {
+-      _vfs = await AccessHandlePoolVFS.create(VFS_NAME_PERSISTENT, module);
+-      if (_vfs == null) {
+-        throw new Error('Failed to initialize AccessHandlePoolVFS');
++      try {
++        _vfs = await AccessHandlePoolVFS.create(VFS_NAME_PERSISTENT, module);
++        if (_vfs != null) {
++          _sqlite3.vfs_register(_vfs, true);
++        }
++      } catch {
++        // OPFS unavailable (insecure context, unsupported browser, etc.) — memory DB still works.
++        _vfs = null;
+       }
++    } else {
++      _sqlite3.vfs_register(_vfs, true);
+     }
+-    _sqlite3.vfs_register(_vfs, true);
+ 
+     if (_vfsMemory == null) {
+       _vfsMemory = await MemoryVFS.create(VFS_NAME_MEMORY, module);
+@@ -802,7 +808,7 @@ async function maybeInitAsync(): Promise<{
+     }
+     _sqlite3.vfs_register(_vfsMemory, false);
+   }
+-  if (_vfs == null || _vfsMemory == null) {
++  if (_vfsMemory == null) {
+     throw new Error('Invalid VFS state');
+   }
+   return { sqlite3: _sqlite3, vfs: _vfs, vfsMemory: _vfsMemory };

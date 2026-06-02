@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "Period Calendar",
+    "slug": "period-calendar",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "periodcalendar",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.periodcalendar.private"
+    },
+    "android": {
+      "adaptiveIcon": { "backgroundColor": "#F8F4F6" },
+      "package": "com.periodcalendar.private"
+    },
+    "web": { "bundler": "metro", "output": "single" },
+    "plugins": [
+      [
+        "expo-router",
+        {
+          "headers": {
+            "Cross-Origin-Embedder-Policy": "credentialless",
+            "Cross-Origin-Opener-Policy": "same-origin"
+          }
+        }
+      ],
+      "expo-sqlite",
+      ["expo-notifications", { "sounds": [] }]
+    ],
+    "experiments": { "typedRoutes": true }
+  }
+}
