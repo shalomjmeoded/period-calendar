@@ -37,7 +37,7 @@ A private, local-first period and cycle tracking app built with Expo and React N
 ## Getting started
 
 ```bash
-git clone https://github.com/shalomm-gloat/period-calendar.git
+git clone https://github.com/shalomjmeoded/period-calendar.git
 cd period-calendar
 npm install
 npx expo start
