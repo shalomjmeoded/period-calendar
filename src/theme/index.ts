@@ -21,5 +21,6 @@ export {
   type ColorThemeDefinition,
 } from "./palettes";
 export { spacing, radii } from "./spacing";
+export { calendarColors } from "./calendar-colors";
 export { cardShadow } from "./shadows";
 export { enrichTheme } from "./theme-utils";

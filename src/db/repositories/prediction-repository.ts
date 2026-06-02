@@ -1,10 +1,11 @@
+import { format } from "date-fns";
 import { getDatabase } from "@/db/client";
 import { computePrediction } from "@/modules/prediction/cycle-engine";
-import { listPeriods } from "@/db/repositories/period-repository";
+import { isDateInPeriod, listPeriods } from "@/db/repositories/period-repository";
 import { getCycleSettings, getUserProfile } from "@/db/repositories/settings-repository";
 import { shouldShowFertilityEstimates } from "@/modules/life-stage/policy";
 import type { PredictionOutput } from "@/modules/prediction/cycle-engine";
-import type { PredictionRecord } from "@/types";
+import type { Period, PredictionRecord } from "@/types";
 
 function newId(): string {
   return `prediction_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
@@ -76,4 +77,23 @@ export function isDateInFertileWindow(dateIso: string, prediction: PredictionRec
 
 export function isOvulationEstimateDay(dateIso: string, prediction: PredictionRecord | null): boolean {
   return Boolean(prediction?.ovulation_date && prediction.ovulation_date === dateIso);
+}
+
+/** Future estimated period window (excludes days already logged as bleeding). */
+export function isDateInPredictedPeriod(
+  dateIso: string,
+  periods: Period[],
+  prediction: PredictionRecord | null,
+): boolean {
+  if (!prediction) return false;
+  if (periods.some((p) => isDateInPeriod(dateIso, p))) return false;
+
+  const start = prediction.range_start ?? prediction.next_period_start;
+  const end = prediction.range_end ?? prediction.next_period_end;
+  if (!start || !end) return false;
+
+  const today = format(new Date(), "yyyy-MM-dd");
+  if (dateIso < today) return false;
+
+  return dateIso >= start && dateIso <= end;
 }

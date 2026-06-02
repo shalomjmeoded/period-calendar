@@ -13,18 +13,45 @@ import {
   ScreenHeader,
   ScreenScaffold,
 } from "@/components";
-import { typography, spacing, radii } from "@/theme";
+import { typography, spacing } from "@/theme";
+import { calendarColors } from "@/theme/calendar-colors";
 import { useThemeColors } from "@/components/useThemeColors";
 import { useLoggingStore } from "@/stores/logging-store";
 import { usePredictionStore } from "@/stores/prediction-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { shouldShowFertilityEstimates } from "@/modules/life-stage/policy";
 import { isDateInPeriod } from "@/db/repositories/period-repository";
+import type { ConfidenceLevel } from "@/types";
+
+function ConfidenceBadge({ level }: { level: ConfidenceLevel | null }) {
+  const isHigh = level === "high";
+  return (
+    <View
+      style={[
+        styles.badge,
+        {
+          backgroundColor: isHigh ? calendarColors.confidenceHighBg : calendarColors.confidenceLowBg,
+        },
+      ]}
+    >
+      <Text
+        style={[
+          typography.micro,
+          {
+            color: isHigh ? calendarColors.confidenceHighText : calendarColors.confidenceLowText,
+            fontWeight: "600",
+          },
+        ]}
+      >
+        {isHigh ? "High confidence" : "Low confidence"}
+      </Text>
+    </View>
+  );
+}
 
 export default function CalendarScreen() {
   const colors = useThemeColors();
   const [visibleMonth, setVisibleMonth] = useState(() => startOfMonth(new Date()));
-  const [legendOpen, setLegendOpen] = useState(false);
   const [sheetDate, setSheetDate] = useState<string | null>(null);
   const periods = useLoggingStore((s) => s.periods);
   const firstDayOfWeek = useLoggingStore((s) => s.firstDayOfWeek);
@@ -38,6 +65,7 @@ export default function CalendarScreen() {
 
   const showFertilityMarkers = lifeStage ? shouldShowFertilityEstimates(lifeStage) : false;
   const sheetPeriod = sheetDate ? periods.find((p) => isDateInPeriod(sheetDate, p)) : undefined;
+  const confidenceLevel = prediction?.confidence_level ?? null;
 
   useFocusEffect(
     useCallback(() => {
@@ -60,29 +88,22 @@ export default function CalendarScreen() {
             onPress={() => setVisibleMonth((m) => subMonths(m, 1))}
             style={styles.navBtn}
           >
-            <Ionicons name="chevron-back" size={24} color={colors.text} />
+            <Ionicons name="chevron-back" size={22} color={colors.text} />
           </Pressable>
-          <Text style={[typography.title, { color: colors.text }]}>{monthLabel}</Text>
+          <View style={styles.headerCenter}>
+            <Text style={[typography.title, { color: colors.text }]}>{monthLabel}</Text>
+            {prediction ? <ConfidenceBadge level={confidenceLevel} /> : null}
+          </View>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Next month"
             onPress={() => setVisibleMonth((m) => addMonths(m, 1))}
             style={styles.navBtn}
           >
-            <Ionicons name="chevron-forward" size={24} color={colors.text} />
+            <Ionicons name="chevron-forward" size={22} color={colors.text} />
           </Pressable>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setLegendOpen((v) => !v)}
-          style={[styles.legendToggle, { backgroundColor: colors.backgroundAlt, borderRadius: radii.pill }]}
-        >
-          <Ionicons name="information-circle-outline" size={16} color={colors.textMuted} />
-          <Text style={[typography.caption, { color: colors.textMuted, marginLeft: spacing.xs }]}>
-            {legendOpen ? "Hide legend" : "Legend"}
-          </Text>
-        </Pressable>
-        {legendOpen ? <CalendarLegend showFertility={showFertilityMarkers} /> : null}
+
         <CalendarMonthGrid
           visibleMonth={visibleMonth}
           firstDayOfWeek={firstDayOfWeek}
@@ -90,8 +111,11 @@ export default function CalendarScreen() {
           logDates={monthLogDates}
           prediction={prediction}
           showFertilityMarkers={showFertilityMarkers}
+          confidenceLevel={confidenceLevel}
           onDayPress={(dateIso) => setSheetDate(dateIso)}
         />
+
+        <CalendarLegend showFertility={showFertilityMarkers} />
       </PremiumCard>
       {error ? <InlineError message={error} /> : null}
       {sheetDate ? (
@@ -120,17 +144,15 @@ const styles = StyleSheet.create({
   calendarCard: { flex: 1, marginBottom: spacing.md },
   header: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     justifyContent: "space-between",
     marginBottom: spacing.lg,
   },
-  navBtn: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
-  legendToggle: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    paddingHorizontal: spacing.md,
-    minHeight: 36,
-    marginBottom: spacing.md,
+  headerCenter: { flex: 1, alignItems: "center", gap: spacing.sm },
+  navBtn: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  badge: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: 999,
   },
 });

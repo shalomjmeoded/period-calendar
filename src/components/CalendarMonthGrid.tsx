@@ -11,22 +11,26 @@ import {
   startOfMonth,
   startOfWeek,
 } from "date-fns";
-import { typography, spacing, radii } from "@/theme";
-import { useThemeColors } from "./useThemeColors";
-import { isDateInPeriod } from "@/db/repositories/period-repository";
+import { typography, spacing } from "@/theme";
+import { calendarColors } from "@/theme/calendar-colors";
 import {
   isDateInFertileWindow,
+  isDateInPredictedPeriod,
   isOvulationEstimateDay,
 } from "@/db/repositories/prediction-repository";
-import type { Period, PredictionRecord } from "@/types";
+import { isDateInPeriod } from "@/db/repositories/period-repository";
+import type { ConfidenceLevel, Period, PredictionRecord } from "@/types";
 
 const WEEKDAY_LABELS_SUN = ["S", "M", "T", "W", "T", "F", "S"];
 const WEEKDAY_LABELS_MON = ["M", "T", "W", "T", "F", "S", "S"];
+
+const CELL_SIZE = 40;
 
 type GridDay = {
   date: string;
   inMonth: boolean;
   isPeriod: boolean;
+  isPredictedPeriod: boolean;
   isToday: boolean;
   hasLog: boolean;
   isFertileEstimate: boolean;
@@ -40,6 +44,7 @@ type Props = {
   logDates: Set<string>;
   prediction: PredictionRecord | null;
   showFertilityMarkers: boolean;
+  confidenceLevel: ConfidenceLevel | null;
   onDayPress: (dateIso: string) => void;
 };
 
@@ -64,12 +69,93 @@ function buildGridDays(
       date: dateIso,
       inMonth: isSameMonth(day, visibleMonth),
       isPeriod,
+      isPredictedPeriod: !isPeriod && isDateInPredictedPeriod(dateIso, periods, prediction),
       isToday: isSameDay(day, today),
       hasLog: logDates.has(dateIso),
-      isFertileEstimate: showFertilityMarkers && isDateInFertileWindow(dateIso, prediction),
-      isOvulationEstimate: showFertilityMarkers && isOvulationEstimateDay(dateIso, prediction),
+      isFertileEstimate:
+        showFertilityMarkers && !isPeriod && isDateInFertileWindow(dateIso, prediction),
+      isOvulationEstimate:
+        showFertilityMarkers && isOvulationEstimateDay(dateIso, prediction),
     };
   });
+}
+
+function CalendarDayCell({
+  day,
+  lowConfidence,
+  onPress,
+}: {
+  day: GridDay;
+  lowConfidence: boolean;
+  onPress: () => void;
+}) {
+  const dayNum = format(parseISO(day.date), "d");
+  const showLogDot = day.hasLog && !day.isOvulationEstimate;
+  const fertileOpacity = lowConfidence ? 0.42 : 1;
+
+  const accessibilityParts = [day.date];
+  if (day.isPeriod) accessibilityParts.push("period");
+  if (day.isPredictedPeriod) accessibilityParts.push("predicted period");
+  if (day.isFertileEstimate) accessibilityParts.push("fertile window");
+  if (day.isOvulationEstimate) accessibilityParts.push("ovulation estimate");
+  if (day.isToday) accessibilityParts.push("today");
+  if (day.hasLog) accessibilityParts.push("logged");
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityParts.join(", ")}
+      onPress={onPress}
+      style={({ pressed }) => [styles.cellSlot, { opacity: pressed ? 0.88 : day.inMonth ? 1 : 0.32 }]}
+    >
+      {day.isFertileEstimate ? (
+        <View
+          style={[
+            styles.fertileFill,
+            {
+              backgroundColor: calendarColors.fertileWindow,
+              opacity: fertileOpacity,
+            },
+          ]}
+        />
+      ) : null}
+
+      <View style={[styles.dayOuter, day.isToday && styles.todayRing]}>
+        <View
+          style={[
+            styles.dayCircle,
+            day.isPeriod && { backgroundColor: calendarColors.period },
+            day.isPredictedPeriod && {
+              backgroundColor: "transparent",
+              borderWidth: 2,
+              borderColor: calendarColors.predictedPeriod,
+              borderStyle: lowConfidence ? "dashed" : "solid",
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.dayNum,
+              {
+                color: day.isPeriod ? calendarColors.dayTextOnPeriod : calendarColors.dayText,
+                opacity: day.inMonth ? 1 : 0.45,
+              },
+            ]}
+          >
+            {dayNum}
+          </Text>
+        </View>
+      </View>
+
+      {day.isOvulationEstimate ? (
+        <Text style={styles.ovulationStar} accessibilityElementsHidden importantForAccessibility="no">
+          ✦
+        </Text>
+      ) : null}
+
+      {showLogDot ? <View style={styles.logDot} /> : null}
+    </Pressable>
+  );
 }
 
 export function CalendarMonthGrid({
@@ -79,10 +165,11 @@ export function CalendarMonthGrid({
   logDates,
   prediction,
   showFertilityMarkers,
+  confidenceLevel,
   onDayPress,
 }: Props) {
-  const colors = useThemeColors();
   const labels = firstDayOfWeek === 1 ? WEEKDAY_LABELS_MON : WEEKDAY_LABELS_SUN;
+  const lowConfidence = confidenceLevel !== "high";
   const days = useMemo(
     () => buildGridDays(visibleMonth, firstDayOfWeek, periods, logDates, prediction, showFertilityMarkers),
     [visibleMonth, firstDayOfWeek, periods, logDates, prediction, showFertilityMarkers],
@@ -92,56 +179,20 @@ export function CalendarMonthGrid({
     <View>
       <View style={styles.weekRow}>
         {labels.map((label, index) => (
-          <Text key={`${label}-${index}`} style={[styles.weekday, { color: colors.textSubtle }]}>
+          <Text key={`${label}-${index}`} style={styles.weekday}>
             {label}
           </Text>
         ))}
       </View>
       <View style={styles.grid}>
-        {days.map((day) => {
-          const dayNum = format(parseISO(day.date), "d");
-          let backgroundColor = "transparent";
-          if (day.isPeriod) backgroundColor = colors.periodStrong;
-          else if (day.isFertileEstimate) backgroundColor = colors.fertile;
-
-          return (
-            <Pressable
-              key={day.date}
-              accessibilityRole="button"
-              accessibilityLabel={`${day.date}${day.isPeriod ? ", period" : ""}${day.hasLog ? ", logged" : ""}`}
-              onPress={() => onDayPress(day.date)}
-              style={({ pressed }) => [
-                styles.cell,
-                {
-                  opacity: pressed ? 0.85 : day.inMonth ? 1 : 0.28,
-                  backgroundColor,
-                  borderWidth: day.isToday ? 2 : 0,
-                  borderColor: day.isToday ? colors.primary : "transparent",
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  typography.bodyBold,
-                  {
-                    color: colors.text,
-                    textAlign: "center",
-                    fontSize: 16,
-                    opacity: day.inMonth ? 1 : 0.5,
-                  },
-                ]}
-              >
-                {dayNum}
-              </Text>
-              <View style={styles.markers}>
-                {day.hasLog ? <View style={[styles.logDot, { backgroundColor: colors.primary }]} /> : null}
-                {day.isOvulationEstimate ? (
-                  <View style={[styles.ovulationDot, { backgroundColor: colors.primary }]} />
-                ) : null}
-              </View>
-            </Pressable>
-          );
-        })}
+        {days.map((day) => (
+          <CalendarDayCell
+            key={day.date}
+            day={day}
+            lowConfidence={lowConfidence}
+            onPress={() => onDayPress(day.date)}
+          />
+        ))}
       </View>
     </View>
   );
@@ -150,18 +201,64 @@ export function CalendarMonthGrid({
 const cellWidth = `${100 / 7}%`;
 
 const styles = StyleSheet.create({
-  weekRow: { flexDirection: "row", marginBottom: spacing.md, paddingHorizontal: 2 },
-  weekday: { flex: 1, textAlign: "center", ...typography.micro },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 4 },
-  cell: {
+  weekRow: { flexDirection: "row", marginBottom: spacing.sm, paddingHorizontal: 2 },
+  weekday: {
+    flex: 1,
+    textAlign: "center",
+    ...typography.micro,
+    color: calendarColors.dayTextMuted,
+    fontWeight: "500",
+  },
+  grid: { flexDirection: "row", flexWrap: "wrap" },
+  cellSlot: {
     width: cellWidth,
     aspectRatio: 1,
-    borderRadius: radii.md,
-    padding: spacing.xs,
+    alignItems: "center",
     justifyContent: "center",
-    marginBottom: 4,
+    marginBottom: 2,
   },
-  markers: { height: 8, alignItems: "center", justifyContent: "center", marginTop: 2 },
-  logDot: { width: 5, height: 5, borderRadius: 3 },
-  ovulationDot: { width: 6, height: 6, borderRadius: 3 },
+  fertileFill: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 12,
+    margin: 3,
+  },
+  dayOuter: {
+    width: CELL_SIZE,
+    height: CELL_SIZE,
+    borderRadius: CELL_SIZE / 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dayCircle: {
+    width: CELL_SIZE - 4,
+    height: CELL_SIZE - 4,
+    borderRadius: (CELL_SIZE - 4) / 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  todayRing: {
+    borderWidth: 2,
+    borderColor: calendarColors.todayRing,
+  },
+  dayNum: {
+    fontSize: 16,
+    fontWeight: "600",
+    letterSpacing: -0.2,
+  },
+  ovulationStar: {
+    position: "absolute",
+    bottom: 6,
+    fontSize: 11,
+    lineHeight: 12,
+    color: calendarColors.ovulation,
+    fontWeight: "600",
+  },
+  logDot: {
+    position: "absolute",
+    bottom: 8,
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: calendarColors.logDot,
+  },
 });
